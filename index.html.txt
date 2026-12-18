@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Планер Златы</title>
+
+  <style>
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: #fff8f5;
+      color: #403535;
+      font-family: system-ui, sans-serif;
+      line-height: 1.5;
+    }
+
+    main {
+      max-width: 650px;
+      margin: auto;
+      padding: 20px 16px 50px;
+    }
+
+    h1 { margin-bottom: 4px; }
+    h2 { margin-top: 28px; font-size: 1.25rem; }
+    p { margin-top: 6px; }
+
+    .card {
+      background: white;
+      border: 1px solid #f1ded8;
+      border-radius: 16px;
+      padding: 16px;
+      margin: 12px 0;
+    }
+
+    .muted { color: #786d69; font-size: 0.92rem; }
+
+    input, textarea, button {
+      font: inherit;
+      border-radius: 10px;
+    }
+
+    input, textarea {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddcbc5;
+      background: white;
+    }
+
+    textarea { min-height: 90px; resize: vertical; }
+
+    label {
+      display: block;
+      margin: 12px 0 5px;
+      font-weight: 600;
+    }
+
+    button, .file-button {
+      display: inline-block;
+      width: auto;
+      padding: 9px 13px;
+      border: 0;
+      background: #a85e70;
+      color: white;
+      cursor: pointer;
+      text-align: center;
+      font-weight: 600;
+    }
+
+    button.secondary, .file-button { background: #78676b; }
+    button.delete { background: #f8e9e7; color: #874c53; }
+    button:active, .file-button:active { opacity: 0.8; }
+
+    .task, .event {
+      padding: 13px 0;
+      border-bottom: 1px solid #f1e6e2;
+    }
+
+    .task:last-child, .event:last-child { border-bottom: 0; }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .title { font-weight: 700; }
+    .date { color: #786d69; font-size: 0.9rem; }
+    #importFile { display: none; }
+  </style>
+</head>
+
+<body>
+<main>
+  <h1>🐈 Планер Златы</h1>
+  <p class="muted">
+    Домашний уход, визиты к ветеринару и заметки в одном месте.
+  </p>
+
+  <h2>🏠 Домашний уход</h2>
+  <p class="muted">
+    Периодичность здесь ориентировочная. Меняй её по рекомендациям врача
+    и с учётом того, как чувствует себя Злата.
+  </p>
+  <div class="card" id="tasks"></div>
+
+  <h2>🩺 Визиты и профилактика</h2>
+  <div class="card">
+    <p class="muted">
+      Добавляй плановый осмотр, прививки и другие события.
+      Анализы, обработки и добавки — по рекомендации ветеринара.
+    </p>
+
+    <form id="eventForm">
+      <label for="eventName">Событие</label>
+      <input id="eventName" placeholder="Например, плановый осмотр" required>
+
+      <label for="eventDate">Дата</label>
+      <input id="eventDate" type="date" required>
+
+      <label for="eventNote">Заметка</label>
+      <input id="eventNote" placeholder="Например, обсудить состояние зубов">
+
+      <div class="row">
+        <button type="submit">Добавить событие</button>
+      </div>
+    </form>
+  </div>
+
+  <div class="card" id="events"></div>
+
+  <h2>📝 Заметки для врача</h2>
+  <div class="card">
+    <label for="notes">Наблюдения и вопросы</label>
+    <textarea id="notes" placeholder="Например, изменения аппетита или поведения"></textarea>
+    <p class="muted">Заметки сохраняются автоматически.</p>
+  </div>
+
+  <h2>💾 Резервная копия</h2>
+  <div class="card">
+    <p class="muted">
+      Сохраняй копию периодически: данные браузера можно случайно удалить.
+      Импорт заменит текущие записи.
+    </p>
+    <div class="row">
+      <button id="exportButton" class="secondary" type="button">Скачать копию</button>
+      <label class="file-button" for="importFile">Загрузить копию</label>
+      <input id="importFile" type="file" accept=".json,application/json">
+    </div>
+  </div>
+</main>
+
+<script>
+  const storageKey = "zlataPlanner_v1";
+
+  const defaultData = {
+    tasks: [
+      { name: "Наблюдение за аппетитом, водой и лотком", period: "Ежедневно", last: "" },
+      { name: "Наблюдение за самочувствием и поведением", period: "Ежедневно", last: "" },
+      { name: "Чистка зубов кошачьей пастой", period: "По согласованному с врачом графику", last: "" },
+      { name: "Осмотр глаз, ушей, шерсти и кожи", period: "Примерно раз в неделю", last: "" },
+      { name: "Взвешивание", period: "Примерно раз в месяц", last: "" }
+    ],
+    events: [],
+    notes: ""
+  };
+
+  function freshData() {
+    return JSON.parse(JSON.stringify(defaultData));
+  }
+
+  function loadData() {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return saved ? JSON.parse(saved) : freshData();
+    } catch {
+      return freshData();
+    }
+  }
+
+  let data = loadData();
+
+  function save() {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(data));
+    } catch {
+      alert("Не удалось сохранить данные в браузере. Попробуй скачать резервную копию.");
+    }
+  }
+
+  function today() {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function formatDate(value) {
+    if (!value) return "ещё не отмечено";
+    const parts = value.split("-");
+    return parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : value;
+  }
+
+  // Вставляем пользовательский текст как текст, а не как HTML.
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function renderTasks() {
+    const container = document.getElementById("tasks");
+    container.replaceChildren();
+
+    data.tasks.forEach((task, index) => {
+      const block = element("div", "", "task");
+      block.append(
+        element("div", task.name, "title"),
+        element("div", task.period, "muted"),
+        element("div", "Последний раз: " + formatDate(task.last), "date")
+      );
+
+      const row = element("div", "", "row");
+      const done = element("button", "Сделано сегодня");
+      done.type = "button";
+      done.onclick = () => {
+        data.tasks[index].last = today();
+        save();
+        renderTasks();
+      };
+
+      const edit = element("button", "Изменить", "secondary");
+      edit.type = "button";
+      edit.onclick = () => {
+        const name = prompt("Название процедуры:", task.name);
+        if (name === null || !name.trim()) return;
+        const period = prompt("Периодичность:", task.period);
+        if (period === null) return;
+        task.name = name.trim();
+        task.period = period.trim();
+        save();
+        renderTasks();
+      };
+
+      row.append(done, edit);
+      block.append(row);
+      container.append(block);
+    });
+  }
+
+  function renderEvents() {
+    const container = document.getElementById("events");
+    container.replaceChildren();
+
+    if (data.events.length === 0) {
+      container.append(element("p", "Событий пока нет — добавь первое выше.", "muted"));
+      return;
+    }
+
+    data.events
+      .map((event, index) => ({ event, index }))
+      .sort((a, b) => a.event.date.localeCompare(b.event.date))
+      .forEach(({ event, index }) => {
+        const block = element("div", "", "event");
+        block.append(
+          element("div", event.name, "title"),
+          element("div", formatDate(event.date), "date")
+        );
+        if (event.note) block.append(element("p", event.note));
+
+        const row = element("div", "", "row");
+        const edit = element("button", "Изменить", "secondary");
+        edit.type = "button";
+        edit.onclick = () => {
+          const name = prompt("Событие:", event.name);
+          if (name === null || !name.trim()) return;
+          const date = prompt("Дата в формате ГГГГ-ММ-ДД:", event.date);
+          if (date === null) return;
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+              Number.isNaN(Date.parse(date)) ||
+              new Date(date).toISOString().slice(0, 10) !== date) {
+            alert("Проверь дату. Формат: ГГГГ-ММ-ДД.");
+            return;
+          }
+          const note = prompt("Заметка:", event.note);
+          if (note === null) return;
+          data.events[index] = { name: name.trim(), date, note };
+          save();
+          renderEvents();
+        };
+
+        const remove = element("button", "Удалить", "delete");
+        remove.type = "button";
+        remove.onclick = () => {
+          if (!confirm("Удалить событие?")) return;
+          data.events.splice(index, 1);
+          save();
+          renderEvents();
+        };
+
+        row.append(edit, remove);
+        block.append(row);
+        container.append(block);
+      });
+  }
+
+  document.getElementById("eventForm").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const name = document.getElementById("eventName");
+    const date = document.getElementById("eventDate");
+    const note = document.getElementById("eventNote");
+
+    if (!name.value.trim() || !date.value) return;
+    data.events.push({ name: name.value.trim(), date: date.value, note: note.value.trim() });
+    save();
+    renderEvents();
+    event.target.reset();
+  });
+
+  const notes = document.getElementById("notes");
+  notes.value = data.notes;
+  notes.addEventListener("input", () => {
+    data.notes = notes.value;
+    save();
+  });
+
+  document.getElementById("exportButton").onclick = () => {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "zlata-backup.json";
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
+  document.getElementById("importFile").addEventListener("change", async (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    try {
+      const imported = JSON.parse(await file.text());
+      const validTasks = Array.isArray(imported.tasks) &&
+        imported.tasks.every(t => t && typeof t.name === "string" &&
+          typeof t.period === "string" && typeof t.last === "string");
+      const validEvents = Array.isArray(imported.events) &&
+        imported.events.every(e => e && typeof e.name === "string" &&
+          typeof e.date === "string" && typeof e.note === "string");
+
+      if (!validTasks || !validEvents || typeof imported.notes !== "string") {
+        throw new Error("Неверный формат");
+      }
+      if (!confirm("Заменить текущие записи данными из копии?")) return;
+
+      data = imported;
+      save();
+      notes.value = data.notes;
+      renderTasks();
+      renderEvents();
+      alert("Копия загружена!");
+    } catch {
+      alert("Не получилось прочитать копию. Проверь, что выбран файл планера.");
+    } finally {
+      event.target.value = "";
+    }
+  });
+
+  renderTasks();
+  renderEvents();
+</script>
+</body>
+</html>
